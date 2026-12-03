@@ -1,0 +1,13 @@
+import { chromium } from 'playwright';
+const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'] });
+const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+page.on('pageerror', (e) => console.log('err', e.message));
+await page.goto('http://localhost:4174/index.html'); await page.locator('button:has-text("Senior Analyst")').click();
+await page.waitForSelector('h1:has-text("Command centre")');
+const inp = page.locator('input[aria-label="Search cases"]');
+await inp.click(); await inp.type('VT2'); await page.waitForTimeout(400);
+console.log('results', await page.locator('header button:has(.mono)').count());
+await page.screenshot({ path: '/home/claude/shots/s1.png' });
+await inp.fill(''); await inp.type('Emily'); await page.waitForTimeout(400);
+console.log('results name', await page.locator('header button:has(.mono)').count());
+await browser.close();

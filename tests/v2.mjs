@@ -1,0 +1,16 @@
+import { chromium } from 'playwright';
+const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'] });
+const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+const errs=[]; page.on('pageerror', (e) => errs.push(e.message));
+await page.goto('http://localhost:4174/index.html'); await page.waitForTimeout(2600);
+await page.screenshot({ path: '/home/claude/shots/v2_login.png' });
+await page.waitForTimeout(1300); await page.screenshot({ path: '/home/claude/shots/v2_login_b.png' });
+await page.locator('button:has-text("Senior Analyst")').click(); await page.waitForSelector('h1:has-text("Command centre")');
+await page.waitForTimeout(9000);
+await page.screenshot({ path: '/home/claude/shots/v2_overview.png' });
+const inp = page.locator('input[aria-label="Search"]');
+await inp.click(); await inp.type('r'); await page.waitForTimeout(300);
+await page.screenshot({ path: '/home/claude/shots/v2_search.png' });
+await inp.press('ArrowDown'); await inp.press('Enter'); await page.waitForTimeout(500); console.log('after enter', page.url());
+console.log('errors', errs);
+await browser.close();

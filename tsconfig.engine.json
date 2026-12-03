@@ -1,0 +1,4 @@
+{
+  "compilerOptions": { "target": "ES2022", "module": "ESNext", "moduleResolution": "Bundler", "strict": true, "noEmit": true, "skipLibCheck": true, "lib": ["ES2022", "DOM"], "types": [], "noUnusedLocals": true },
+  "files": ["src/engine/index.ts", "src/engine/generator.ts", "src/engine/copilot.ts", "src/app/platform.ts", "src/app/selectors.ts"]
+}

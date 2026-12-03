@@ -1,0 +1,11 @@
+import { chromium } from 'playwright';
+const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'] });
+const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+const errs=[]; page.on('pageerror', (e) => errs.push(e.message));
+await page.goto('http://localhost:4174/index.html'); await page.locator('button:has-text("Dev Raman")').click();
+await page.waitForSelector('text=Senior Analyst desk'); await page.waitForTimeout(3500);
+await page.screenshot({ path: '/home/claude/shots/g1.png' });
+await page.goto('http://localhost:4174/index.html#overview'); await page.waitForTimeout(3000);
+await page.screenshot({ path: '/home/claude/shots/g2.png' });
+console.log('errors', errs);
+await browser.close();

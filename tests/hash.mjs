@@ -1,0 +1,13 @@
+import { chromium } from 'playwright';
+const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'] });
+const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+const errs=[]; page.on('pageerror', (e) => errs.push(e.message));
+await page.goto('http://localhost:4174/index.html'); await page.waitForSelector('text=See it working');
+await page.locator('button:has-text("Senior Analyst")').click(); await page.waitForSelector('h1:has-text("Command centre")');
+await page.locator('a.navlink:has-text("Alert queue")').click(); await page.waitForSelector('h1:has-text("Alert queue")');
+await page.locator('tbody tr').first().click(); await page.waitForSelector('text=Why AL');
+console.log('url', page.url());
+await page.goBack(); await page.waitForSelector('h1:has-text("Alert queue")'); console.log('back ok', page.url());
+await page.reload(); await page.waitForSelector('h1:has-text("Alert queue")'); console.log('reload ok, session kept');
+console.log('errors', errs);
+await browser.close();

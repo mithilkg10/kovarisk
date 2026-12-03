@@ -1,0 +1,11 @@
+import { chromium } from 'playwright';
+const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'] });
+const page = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
+const errs=[]; page.on('pageerror', (e) => errs.push(e.message));
+await page.goto('http://localhost:4173/login'); await page.waitForTimeout(800); await page.screenshot({ path: '/home/claude/shots/m1_login.png' });
+await page.locator('button:has-text("Senior Analyst")').click(); await page.waitForTimeout(800);
+await page.screenshot({ path: '/home/claude/shots/m2_overview.png' });
+await page.goto('http://localhost:4173/queue'); await page.waitForTimeout(500);
+await page.locator('tbody tr').first().click(); await page.waitForTimeout(600); await page.screenshot({ path: '/home/claude/shots/m3_case.png' });
+console.log('errors', errs);
+await browser.close();

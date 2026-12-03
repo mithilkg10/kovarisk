@@ -1,0 +1,11 @@
+import { chromium } from 'playwright';
+const b = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'] });
+const p = await b.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1.5 });
+await p.goto('http://localhost:4173/'); await p.waitForTimeout(800);
+await p.locator('button:has-text("Amara Osei")').click(); await p.waitForTimeout(800);
+await p.goto('http://localhost:4173/overview'); await p.waitForTimeout(3000);
+await p.addStyleTag({ content: 'main > div.relative.z-10 { opacity: 0 !important }' });
+await p.screenshot({ path: '/home/claude/shots/bare1.png' });
+await p.waitForTimeout(9000);
+await p.screenshot({ path: '/home/claude/shots/bare2.png' });
+await b.close();
