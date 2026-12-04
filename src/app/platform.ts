@@ -109,10 +109,12 @@ export type Action =
   | { type: 'sim_answer'; at: number; simId: string; answer: 'yes' | 'no' }
   | { type: 'lab_step'; at: number; runId: string; kind: LabKind; step: number }
   | { type: 'policy_check'; at: number; customer: string; docName: string; text: string; drift?: string }
+  | { type: 'policy_sar_draft'; at: number; checkId: string; text: string }
+  | { type: 'policy_sar_approve'; at: number; checkId: string }
   | { type: 'policy_review'; at: number; checkId: string; obligationId: string; decision: 'approved' | 'overridden'; status: PolicyStatus; note: string };
 
 export interface PolicyReview { obligationId: string; decision: 'approved' | 'overridden'; status: PolicyStatus; note: string; by: string; at: number }
-export interface PolicyCheck { id: string; at: number; by: string; customer: string; docName: string; text: string; output: CheckOutput; reviews: Map<string, PolicyReview>; drift?: string }
+export interface PolicyCheck { id: string; at: number; by: string; customer: string; docName: string; text: string; output: CheckOutput; reviews: Map<string, PolicyReview>; drift?: string; sar?: { status: 'draft' | 'approved'; text: string; draftedAt: number; draftedBy: string; approvedBy?: string; approvedAt?: number } }
 
 export class PermissionError extends Error {}
 
@@ -653,6 +655,27 @@ export class Platform {
         const partial = output.results.filter((r) => r.status === 'partial').length;
         this.auditLog(u, 'POLICY_CHECKED', id, `${a.customer} · ${a.docName} · score ${output.score.score} (${output.score.rag}) · ${gaps} missing, ${partial} partial`);
         if (a.drift) this.auditLog(SYSTEM, 'PROFILE_DRIFT', id, a.drift);
+        return;
+      }
+      case 'policy_sar_draft': {
+        const chk = this.policyChecks.find((c) => c.id === a.checkId);
+        if (!chk) throw new Error(`Policy check ${a.checkId} not found`);
+        if (!chk.drift) throw new Error('A SAR draft needs suspicious activity on the account, not only policy gaps.');
+        if (chk.sar?.status === 'approved') throw new Error('This SAR is approved and final');
+        if (a.text.trim().length < 50) throw new Error('The SAR narrative is too short.');
+        chk.sar = { status: 'draft', text: a.text, draftedAt: a.at, draftedBy: u.id };
+        this.auditLog(u, 'SAR_DRAFTED', chk.id, `AML incident for ${chk.customer}; needs nominated officer approval`);
+        this.notify(LEADS, { kind: 'sar', title: `SAR draft for ${chk.customer}`, body: `Drafted by ${u.name} from AML check ${chk.id}; needs nominated officer approval`, from: u.id });
+        return;
+      }
+      case 'policy_sar_approve': {
+        const chk = this.policyChecks.find((c) => c.id === a.checkId);
+        if (!chk?.sar) throw new Error('No SAR draft');
+        if (chk.sar.status === 'approved') throw new Error('This SAR is already approved');
+        if (!can(u.role, 'sar_approve')) throw new PermissionError('Only the Financial Crime Lead can approve a SAR.');
+        chk.sar = { ...chk.sar, status: 'approved', approvedBy: u.id, approvedAt: a.at };
+        this.auditLog(u, 'SAR_APPROVED', chk.id, `Approved for submission by nominated officer (${chk.customer})`);
+        this.notify([chk.sar.draftedBy], { kind: 'sar', title: `SAR approved for ${chk.customer}`, body: `${u.name} approved it for submission`, from: u.id });
         return;
       }
       case 'policy_review': {

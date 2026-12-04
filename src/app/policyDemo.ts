@@ -83,3 +83,30 @@ export function firstBreachWeek(declaredAnnual: number | undefined): number | nu
   }
   return null;
 }
+
+/** SAR narrative for an AML incident found by the policy check. Draft only: the nominated officer decides. */
+export function amlSarNarrative(input: { customer: string; checkId: string; docName: string; declaredAnnual?: number; cashDeclaredNone: boolean; observed: number; cash: number; ratio: number; breachWeek: number | null; missed: { id: string; title: string; source: string }[] }): string {
+  const m = (n: number) => '£' + (n / 1e6).toFixed(2) + 'm';
+  const lines = [
+    'SUSPICIOUS ACTIVITY REPORT (DRAFT FOR NOMINATED OFFICER REVIEW)',
+    '',
+    `Subject: ${input.customer} (business customer, gold and jewellery dealer)`,
+    `Reference: ${input.checkId}. Source document: ${input.docName}.`,
+    'Reason for suspicion: activity materially inconsistent with the declared business profile, involving large and rising cash deposits.',
+    '',
+    'What the customer declared',
+    `${input.declaredAnnual !== undefined ? `Expected annual turnover of ${m(input.declaredAnnual)}` : 'No expected turnover stated'}${input.cashDeclaredNone ? ', and a statement that the business does not accept cash' : ''}.`,
+    '',
+    'What the account shows (last 12 weeks)',
+    `Deposits of ${m(input.observed)}, ${input.ratio.toFixed(1)} times the declared level for the period. Cash deposits of ${m(input.cash)}, first seen in week ${input.breachWeek ?? 'n/a'} and rising every week since.`,
+    '',
+    'Weaknesses in the customer\'s own AML controls',
+    ...input.missed.map((x) => `${x.id} ${x.title} (${x.source}): missing or incomplete in the customer's policy.`),
+    '',
+    'Action taken',
+    'Customer file referred for review and enhanced due diligence. No information about this report has been shared with the customer.',
+    '',
+    'Glossary codes and consent requests to be added by the nominated officer before submission to the National Crime Agency.',
+  ];
+  return lines.join('\n');
+}

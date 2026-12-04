@@ -92,3 +92,24 @@ test('incident review: first breach week and missed rules for the demo', async (
   const missed = INCIDENT_RULES.filter((x) => o.results.find((r) => r.id === x.id)!.status !== 'met').map((x) => x.id);
   assert.deepEqual(missed, ['PC09', 'PC07', 'PC05', 'PC08', 'PC12']);
 });
+
+test('AML incident SAR: drafted from the incident, only the Lead approves, audited', async () => {
+  const { amlSarNarrative, profileDrift: pd, firstBreachWeek: fbw } = await import('../src/app/policyDemo');
+  const p = new Platform(2026, Date.UTC(2026, 11, 3, 9));
+  const at = Date.UTC(2026, 11, 3, 10);
+  p.dispatch({ type: 'login', at, role: 'L2' });
+  p.dispatch({ type: 'policy_check', at: at + 1000, customer: 'Ashby Bullion Ltd', docName: 'a.txt', text: DEMO_POLICY, drift: 'outside profile' });
+  const chk = p.policyChecks[0];
+  const d = pd(chk.output.profile)!;
+  const text = amlSarNarrative({ customer: chk.customer, checkId: chk.id, docName: chk.docName, declaredAnnual: chk.output.profile.annualTurnover, cashDeclaredNone: d.cashDeclaredNone, observed: d.observedTwelveWeeks, cash: d.cash, ratio: d.ratio, breachWeek: fbw(chk.output.profile.annualTurnover), missed: [{ id: 'PC07', title: 'Review trigger', source: 'MLR 2017, regulation 28(11)' }] });
+  assert.match(text, /week 4/);
+  assert.match(text, /£2\.47m/);
+  p.dispatch({ type: 'policy_sar_draft', at: at + 2000, checkId: chk.id, text });
+  assert.equal(chk.sar!.status, 'draft');
+  assert.throws(() => p.dispatch({ type: 'policy_sar_approve', at: at + 3000, checkId: chk.id }), /Financial Crime Lead/);
+  p.dispatch({ type: 'switch_role', at: at + 4000, role: 'LEAD' });
+  p.dispatch({ type: 'policy_sar_approve', at: at + 5000, checkId: chk.id });
+  assert.equal(chk.sar!.status, 'approved');
+  assert.ok(p.audit.some((a) => a.action === 'SAR_APPROVED' && a.entity === chk.id));
+  assert.equal(p.verifyAudit().ok, true);
+});

@@ -1,10 +1,10 @@
 import { useMemo, useRef, useState } from 'react';
-import { LuFileSearch, LuUpload, LuPlay, LuPrinter, LuCheck, LuPencil, LuQuote, LuTriangleAlert, LuExternalLink, LuBuilding2 } from 'react-icons/lu';
+import { LuFileSearch, LuUpload, LuPlay, LuPrinter, LuCheck, LuPencil, LuQuote, LuTriangleAlert, LuExternalLink, LuBuilding2, LuFileText, LuCopy } from 'react-icons/lu';
 import { AREA_LABEL, declaredProfile, OBLIGATIONS, scorePolicy, STATUS_LABEL, topGaps, type ObligationResult, type PolicyStatus } from '../../engine/policy';
 import { userById, type PolicyCheck } from '../platform';
 import { act, toast, usePlatform } from '../store';
 import { Card, cx, Empty, fmtDateTime, gbp, Modal, PageHeader, SectionTitle } from '../ui/kit';
-import { DEMO_CUSTOMER, DEMO_DOC_NAME, DEMO_POLICY, firstBreachWeek, INCIDENT_RULES, OBSERVED_WEEKS, profileDrift } from '../policyDemo';
+import { amlSarNarrative, DEMO_CUSTOMER, DEMO_DOC_NAME, DEMO_POLICY, firstBreachWeek, INCIDENT_RULES, OBSERVED_WEEKS, profileDrift } from '../policyDemo';
 
 const OB = new Map(OBLIGATIONS.map((o) => [o.id, o]));
 const statusChip = (s: PolicyStatus) => (s === 'met' ? 'chip-low' : s === 'partial' ? 'chip-med' : 'chip-high');
@@ -170,6 +170,8 @@ function Result({ chk }: { chk: PolicyCheck }) {
 
 /** When the account shows an AML pattern: which of the customer's own rules were missed, and the fix for each. */
 function IncidentReview({ chk }: { chk: PolicyCheck }) {
+  const p = usePlatform();
+  const [open, setOpen] = useState(false);
   const byId = new Map(chk.output.results.map((r) => [r.id, r]));
   const week = firstBreachWeek(chk.output.profile.annualTurnover);
   const missed = INCIDENT_RULES.filter((x) => finalStatus(chk, byId.get(x.id)!) !== 'met').length;
@@ -191,6 +193,30 @@ function IncidentReview({ chk }: { chk: PolicyCheck }) {
           </tbody>
         </table>
       </div>
+      <div className="mt-4 flex flex-wrap items-center gap-3 rounded-xl border p-3 hairline">
+        <span className="text-[13px] font-medium">Suspicious Activity Report</span>
+        {chk.sar ? <span className={cx('chip', chk.sar.status === 'approved' ? 'chip-low' : 'chip-med')}>{chk.sar.status === 'approved' ? 'Approved' : 'Draft'}</span> : <span className="chip">None</span>}
+        <span className="t3 text-[12px]">{chk.sar ? (chk.sar.status === 'approved' ? `Approved by ${userById(chk.sar.approvedBy)?.name}` : 'Waiting for the nominated officer (Financial Crime Lead)') : 'Drafted from this incident: declared profile, account activity and the rules missed'}</span>
+        <span className="no-print ml-auto flex gap-2">
+          {!chk.sar && <button className="btn btn-sm btn-primary" onClick={() => {
+            const d = profileDrift(chk.output.profile)!;
+            const missedRules = INCIDENT_RULES.filter((x) => finalStatus(chk, byId.get(x.id)!) !== 'met').map((x) => { const o = OB.get(x.id)!; return { id: o.id, title: o.title, source: o.source }; });
+            const text = amlSarNarrative({ customer: chk.customer, checkId: chk.id, docName: chk.docName, declaredAnnual: chk.output.profile.annualTurnover, cashDeclaredNone: d.cashDeclaredNone, observed: d.observedTwelveWeeks, cash: d.cash, ratio: d.ratio, breachWeek: week, missed: missedRules });
+            if (!act({ type: 'policy_sar_draft', checkId: chk.id, text }, 'SAR draft created from the AML incident')) setOpen(true);
+          }}><LuFileText /> Draft SAR</button>}
+          {chk.sar && <button className="btn btn-sm" onClick={() => setOpen(true)}><LuFileText /> View SAR</button>}
+          {chk.sar?.status === 'draft' && p.user.role === 'LEAD' && <button className="btn btn-sm btn-primary" onClick={() => act({ type: 'policy_sar_approve', checkId: chk.id }, 'SAR approved')}>Approve SAR</button>}
+        </span>
+      </div>
+      {chk.sar && <pre className="print-only prose-pre mt-3 hidden">{chk.sar.text}</pre>}
+      <Modal open={open} onClose={() => setOpen(false)} title={`SAR draft: ${chk.customer}`} width={680}>
+        <pre className="prose-pre max-h-[55vh] overflow-auto">{chk.sar?.text}</pre>
+        <div className="t3 mt-3 text-[12px]">Drafted by {userById(chk.sar?.draftedBy)?.name}{chk.sar?.approvedBy && ` · approved by ${userById(chk.sar.approvedBy)?.name}`}. A draft only: the nominated officer decides whether to submit it to the National Crime Agency.</div>
+        <div className="mt-4 flex justify-end gap-2">
+          <button className="btn" onClick={() => { navigator.clipboard?.writeText(chk.sar?.text ?? ''); toast('Copied', 'ok'); }}><LuCopy /> Copy</button>
+          {chk.sar?.status === 'draft' && p.user.role === 'LEAD' && <button className="btn btn-primary" onClick={() => { if (!act({ type: 'policy_sar_approve', checkId: chk.id }, 'SAR approved')) setOpen(false); }}>Approve SAR</button>}
+        </div>
+      </Modal>
     </Card>
   );
 }
