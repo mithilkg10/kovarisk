@@ -103,10 +103,10 @@ if (result.band === 'high') holdPayment(tx);`}</pre>
         <Card>
           <SectionTitle title="Built by KovaRisk Global" sub="Team Hexura, University of Warwick" />
           <ul className="space-y-2 text-[13px]">
-            <li><span className="font-semibold">Vaibhav Umraval</span> <span className="t3">· Founder and CEO</span></li>
-            <li><span className="font-semibold">Mithil K Gowda</span> <span className="t3">· Cofounder and CTO</span></li>
-            <li><span className="font-semibold">Akshat</span> <span className="t3">· Head of Research and Testing</span></li>
-            <li><span className="font-semibold">Prathamesh Vivekanand Apsingekar</span> <span className="t3">· Customer Research Lead</span></li>
+            <li><span className="font-semibold">Vaibhav Umraval</span> <span className="t3">· CEO</span></li>
+            <li><span className="font-semibold">Mithil K Gowda</span> <span className="t3">· CTO</span></li>
+            <li><span className="font-semibold">Akshath</span> <span className="t3">· CFO</span></li>
+            <li><span className="font-semibold">Prathamesh Vivekanand Apsingekar</span> <span className="t3">· COO</span></li>
           </ul>
           <p className="t3 mt-4 flex items-center gap-1.5 text-[12px]"><LuGithub /> TypeScript, React 19, Tailwind 4, esbuild. No backend required for the demo.</p>
           <p className="t3 mt-2 text-[12px]">© 2026 KovaRisk Global. All rights reserved.</p>
