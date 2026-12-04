@@ -104,12 +104,15 @@ export function hourlyScored(p: Platform, now: number) {
 
 export function workload(p: Platform, now: number) {
   return memo(p, 'workload', () => TEAM.map((u) => {
-    const mine = [...p.cases.values()].filter((c) => c.assignee === u.id);
+    const all = [...p.cases.values()];
+    const mine = all.filter((c) => c.assignee === u.id);
+    // Closed counts use the person who closed the case, the same definition as "Closed by me" on My desk.
+    const closedBy = all.filter((c) => c.closedBy === u.id);
     return {
       user: u,
       open: mine.filter((c) => c.status !== 'closed').length,
-      closed24: mine.filter((c) => c.closedAt && c.closedAt >= now - DAY).length,
-      closed7: mine.filter((c) => c.closedAt && c.closedAt >= now - 7 * DAY).length,
+      closed24: closedBy.filter((c) => c.closedAt && c.closedAt >= now - DAY).length,
+      closed7: closedBy.filter((c) => c.closedAt && c.closedAt >= now - 7 * DAY).length,
     };
   }), Math.floor(now / 60000));
 }

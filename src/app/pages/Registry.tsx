@@ -43,6 +43,7 @@ export function RegistryPage() {
           <table className="table">
             <thead><tr><th>Case file</th><th>Registered</th><th>Typology</th><th>Score</th><th className="text-right">Value</th><th>Custodian</th><th>Status</th><th>Entries</th><th>Last recorded</th></tr></thead>
             <tbody>
+              {rows.length === 0 && <tr><td colSpan={10} className="t3 py-10 text-center text-[13px]">{f === 'escalated' ? 'No escalated cases right now. Cases escalated to a Senior Analyst appear here.' : q ? `No case file matches "${q}".` : 'No case files in this view.'}</td></tr>}
               {rows.map((c) => {
                 const r = byCase.get(c.id);
                 return (

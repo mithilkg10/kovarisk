@@ -99,7 +99,11 @@ function SearchBox() {
       return c.id.toLowerCase().includes(s) || cust.name.toLowerCase().includes(s) || cust.id.toLowerCase().includes(s) || payees.includes(s) || c.typology.replace('_', ' ').includes(s);
     }).sort((a, b) => Number(a.status === 'closed') - Number(b.status === 'closed') || b.createdAt - a.createdAt).slice(0, 7)
       .map((c) => { const cust = p.customer(c.customerId); return { key: c.id, to: `/cases/${c.id}`, label: `${c.id} · ${cust.segment === 'business' ? cust.name : cust.name.split(' ')[0] + ' ' + cust.name.split(' ')[1]?.[0] + '.'}`, sub: c.status === 'closed' ? 'Closed case' : 'Open case', score: c.score, band: c.band }; });
-    return [...pages, ...cases];
+    // AML compliance checks are searchable by business customer; the demo customer is findable before its first check.
+    const aml = p.policyChecks.filter((x) => x.customer.toLowerCase().includes(s) || x.id.toLowerCase().includes(s)).slice(-3).reverse()
+      .map((x) => ({ key: x.id, to: `/policy?check=${x.id}`, label: `${x.customer} · ${x.id}`, sub: `AML check, score ${x.output.score.score}` }));
+    const demo = !aml.length && 'ashby bullion ltd'.includes(s) && s.length >= 3 ? [{ key: 'aml-demo', to: '/policy', label: 'Ashby Bullion Ltd', sub: 'AML compliance demo customer' }] : [];
+    return [...aml, ...demo, ...pages, ...cases];
   }, [q, p.version]);
   useEffect(() => setSel(0), [q]);
   const go = (to: string) => { navigate(to); setQ(''); setOpen(false); ref.current?.blur(); };
@@ -161,9 +165,21 @@ function Bell() {
     }
     seen.current = unread;
   }, [unread]);
+  // Close on Escape, on a click outside, and when the page changes.
+  const box = useRef<HTMLDivElement>(null);
+  const path = usePath();
+  useEffect(() => setOpen(false), [path]);
+  useEffect(() => {
+    if (!open) return;
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
+    const click = (e: MouseEvent) => { if (box.current && !box.current.contains(e.target as Node)) setOpen(false); };
+    window.addEventListener('keydown', key);
+    window.addEventListener('mousedown', click);
+    return () => { window.removeEventListener('keydown', key); window.removeEventListener('mousedown', click); };
+  }, [open]);
   return (
-    <div className="relative">
-      <button className="btn btn-ghost relative h-9 w-9 px-0" aria-label={`Notifications, ${unread} unread`} onClick={() => setOpen(!open)}>
+    <div className="relative" ref={box}>
+      <button className="btn btn-ghost relative h-9 w-9 px-0" aria-label={`Notifications, ${unread} unread`} aria-expanded={open} onClick={() => setOpen(!open)}>
         <LuBell className={cx(unread > 0 && 'bell-ring')} />
         {unread > 0 && <span className="absolute -right-0.5 -top-0.5 grid h-[17px] min-w-[17px] place-items-center rounded-full px-1 text-[10px] font-bold text-white" style={{ background: 'var(--high)' }}>{unread > 99 ? '99+' : unread}</span>}
       </button>

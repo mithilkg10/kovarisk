@@ -77,6 +77,20 @@ export const REASON_CODES: Record<CloseAction | 'hold' | 'escalate', string[]> =
   escalate: ['Value above approval limit', 'Complex network or multiple victims', 'Unsure, need a second opinion'],
 };
 
+/** Reason codes that make sense for a case's typology. 'Supplier confirmed...' only fits invoice redirection, for example. */
+const FRAUD_REASON_BY_TYPOLOGY: Partial<Record<string, string[]>> = {
+  impersonation: ['Customer confirmed they were deceived', 'Third party fraud report received'],
+  romance_investment: ['Customer confirmed they were deceived', 'Third party fraud report received'],
+  account_takeover: ['Customer did not make the payment', 'Third party fraud report received'],
+  invoice_redirection: ['Supplier confirmed details were not changed', 'Customer confirmed they were deceived'],
+  mule: ['Third party fraud report received'],
+};
+export function reasonCodesFor(action: CloseAction | 'hold' | 'escalate', typology?: string): string[] {
+  if (action === 'confirm_fraud' && typology && FRAUD_REASON_BY_TYPOLOGY[typology]) return FRAUD_REASON_BY_TYPOLOGY[typology]!;
+  if (action === 'clear' && typology === 'invoice_redirection') return ['Supplier confirmed details on a known number', ...REASON_CODES.clear];
+  return REASON_CODES[action];
+}
+
 export interface SimSpec {
   customerId: ID; payeeMode: 'known' | 'new'; knownPayeeId?: ID; newPayeeName?: string; amount: number; reference: string;
   onCall: boolean; remoteAccess: boolean; newDevice: boolean; simSwap: boolean; cop: 'match' | 'close' | 'no_match'; newAccount: boolean;
@@ -104,7 +118,8 @@ export type Action =
   | { type: 'reveal'; at: number; customerId: ID; field: string; reason: string }
   | { type: 'sar_draft'; at: number; caseId: string }
   | { type: 'sar_approve'; at: number; caseId: string }
-  | { type: 'publish_config'; at: number; config: EngineConfig; summary: string }
+  | { type: 'publish_config'; at: number; config: EngineConfig; summary: string; reason?: string }
+  | { type: 'rollback_config'; at: number; toVersion: number; reason: string }
   | { type: 'sim_pay'; at: number; spec: SimSpec }
   | { type: 'sim_answer'; at: number; simId: string; answer: 'yes' | 'no' }
   | { type: 'lab_step'; at: number; runId: string; kind: LabKind; step: number }
@@ -132,7 +147,7 @@ export class Platform {
   readonly engine: KovaEngine;
   readonly evalStart: number;
   config: EngineConfig;
-  configHistory: { config: EngineConfig; summary: string }[] = [];
+  configHistory: { config: EngineConfig; summary: string; reason?: string }[] = [];
   records: ScoredRecord[] = [];
   recordAlert = new Map<ID, string>();
   alerts = new Map<string, Alert>();
@@ -222,6 +237,11 @@ export class Platform {
   private pushFeed(item: Omit<FeedItem, 'id'>) {
     this.feed.push({ ...item, id: this.nextId('F', 0) });
     if (this.feed.length > 400) this.feed.splice(0, this.feed.length - 400);
+  }
+
+  /** Once a request is dealt with, its approval notifications are done for everyone who received them. */
+  private resolveApprovalNotifs(caseId: string) {
+    for (const n of this.notifications) if (n.kind === 'approval' && n.caseId === caseId) n.read = true;
   }
 
   private notify(to: string[], n: Omit<Notification, 'id' | 'to' | 'read' | 'ts'>, ts = this.clock) {
@@ -326,7 +346,7 @@ export class Platform {
       c.notes.push({ id: this.nextId('NT', 0), ts: Math.min(holdAt, at - MIN), by: l1.id, kind: 'contact', text: fraud ? 'Called customer on number held on file.' : 'Called customer on number held on file; customer explained the payment.' });
     }
     const action: CloseAction = mule ? 'restrict_mule' : fraud ? 'confirm_fraud' : 'clear';
-    const reasonCode = rng.pick(REASON_CODES[action]);
+    const reasonCode = rng.pick(reasonCodesFor(action, c.typology));
     const value = alerts.reduce((a, x) => a + x.amount, 0);
     if (value >= this.config.fourEyesAmount) {
       this.auditLog(l1, 'APPROVAL_REQUESTED', c.id, `${actionLabel(action)}: ${reasonCode}`, at - rng.int(3, 15) * MIN);
@@ -484,7 +504,7 @@ export class Platform {
     if (!c.firstActionAt) c.firstActionAt = this.clock;
   }
 
-  private apply(a: Action) {
+  private apply(a: Action): unknown {
     const u = this.user;
     switch (a.type) {
       case 'login':
@@ -571,6 +591,7 @@ export class Platform {
         if (!can(u.role, 'approve')) throw new PermissionError('Only a Senior Analyst or Crime Lead can approve.');
         if (c.pending.by === u.id) throw new PermissionError('Four eyes rule: you cannot approve your own request.');
         const p = c.pending;
+        this.resolveApprovalNotifs(c.id);
         this.auditLog(u, 'APPROVED', c.id, `Four eyes approval of ${actionLabel(p.action).toLowerCase()} requested by ${userById(p.by)?.name}`);
         this.notify([p.by], { kind: 'decision', title: `Approved: ${c.id}`, body: `${u.name} approved your request to ${actionLabel(p.action).toLowerCase()}`, caseId: c.id, from: u.id });
         this.applyClose(c, p.action, p.reasonCode, p.note, u, a.at);
@@ -581,6 +602,7 @@ export class Platform {
         if (!c.pending) throw new Error('Nothing to reject');
         if (!can(u.role, 'approve')) throw new PermissionError('Only a Senior Analyst or Crime Lead can reject.');
         c.notes.push({ id: this.nextId('NT', 0), ts: a.at, by: u.id, kind: 'decision', text: `Approval rejected: ${a.note}` });
+        this.resolveApprovalNotifs(c.id);
         this.auditLog(u, 'REJECTED', c.id, a.note || 'Rejected');
         this.notify([c.pending.by], { kind: 'returned', title: `${c.id} returned to you`, body: `${u.name}: ${a.note || 'Needs more evidence'}`, caseId: c.id, from: u.id });
         c.assignee = c.pending.by;
@@ -619,6 +641,7 @@ export class Platform {
       }
       case 'publish_config': {
         if (!can(u.role, 'configure')) throw new PermissionError('Only the Financial Crime Lead can publish rule changes.');
+        if (!a.reason || a.reason.trim().length < 10) throw new Error('Give a reason for the change (at least 10 characters). It is written to the audit log.');
         const k = a.config;
         if (!(k.mediumAt >= 1 && k.highAt <= 100 && k.mediumAt < k.highAt)) throw new Error('Thresholds must satisfy 1 ≤ medium < high ≤ 100');
         if (!(k.fourEyesAmount > 0) || !(k.curve > 0)) throw new Error('Approval limit and curve must be positive');
@@ -626,7 +649,7 @@ export class Platform {
         const cfg: EngineConfig = { ...a.config, version: this.config.version + 1, publishedAt: a.at, publishedBy: u.name };
         this.config = cfg;
         this.engine.config = cfg;
-        this.configHistory.push({ config: cfg, summary: a.summary });
+        this.configHistory.push({ config: cfg, summary: a.summary, reason: a.reason.trim() });
         let changed = 0;
         for (const al of this.alerts.values()) {
           const c = this.cases.get(al.caseId)!;
@@ -636,10 +659,18 @@ export class Platform {
           if (before !== al.band) changed++;
           this.refreshCase(c);
         }
-        this.auditLog(u, 'CONFIG_PUBLISHED', `v${cfg.version}`, `${a.summary}; ${changed} open alerts changed band`);
+        this.auditLog(u, 'CONFIG_PUBLISHED', `v${cfg.version}`, `${a.summary}. Reason: ${a.reason.trim()}; ${changed} open alerts changed band`);
         this.pushFeed({ ts: a.at, kind: 'config', text: `Rule set v${cfg.version} published by ${u.name}` });
         this.notify([...INVESTIGATORS, ...SENIORS], { kind: 'config', title: `Rule set v${cfg.version} is live`, body: `${a.summary}. ${changed} open alerts changed band.`, from: u.id });
         return;
+      }
+      case 'rollback_config': {
+        if (!can(u.role, 'configure')) throw new PermissionError('Only the Financial Crime Lead can roll back rule changes.');
+        const target = this.configHistory.find((h) => h.config.version === a.toVersion);
+        if (!target) throw new Error(`Rule set v${a.toVersion} not found`);
+        if (a.toVersion === this.config.version) throw new Error(`v${a.toVersion} is already live`);
+        // A rollback is a new published version with the old settings, so history is never rewritten.
+        return this.apply({ type: 'publish_config', at: a.at, config: structuredClone(target.config), summary: `Rollback to v${a.toVersion}`, reason: a.reason });
       }
       case 'sim_pay': return this.simPay(a.spec);
       case 'sim_answer': return this.simAnswer(a.simId, a.answer);
@@ -760,6 +791,8 @@ export class Platform {
     if (!this.engine.store.customers.has(spec.customerId)) throw new Error('Unknown customer');
     if (spec.payeeMode === 'known' && !this.engine.store.payees.get(spec.knownPayeeId ?? '')) throw new Error('Unknown payee');
     const b = this.b;
+    const available = this.engine.store.balanceBefore(b.current(spec.customerId).id, this.clock + 1);
+    if (spec.amount > available) throw new Error(`Not enough money in the account: the available balance is £${Math.max(0, available).toLocaleString('en-GB', { maximumFractionDigits: 2 })}.`);
     const rng = new Rng((this.clock % 100000) * 13 + spec.amount);
     b.rng = rng;
     const before = this.snapLengths();
@@ -836,7 +869,9 @@ export class Platform {
     let run = this.labRuns.get(runId);
     if (!run) {
       const r0 = new Rng(hashStr(runId));
-      const pool = [...b.profiles.keys()].filter((id) => !this.scenarioCustomers.has(id) && this.customer(id).segment === (kind === 'invoice_redirection' ? 'business' : 'personal') && (kind === 'invoice_redirection' || !!b.savings(id)));
+      const pool = [...b.profiles.keys()].filter((id) => !this.scenarioCustomers.has(id) && this.customer(id).segment === (kind === 'invoice_redirection' ? 'business' : 'personal') && (kind === 'invoice_redirection' || !!b.savings(id))
+        // The genuine scenario uses an everyday customer: active in the last 45 days and no security events this week.
+        && (kind !== 'genuine_unusual' || ((this.engine.store.outFpsByCustomer.get(id)?.length ?? 0) >= 4 && !(this.engine.store.eventsByCustomer.get(id) ?? []).some((e) => (e.kind === 'password_reset' || e.kind === 'sim_swap' || e.kind === 'new_device') && e.ts > this.clock - 7 * DAY))));
       const customerId = kind === 'mule' ? this.newMule(r0, runId) : r0.pick(pool);
       this.scenarioCustomers.add(customerId);
       run = { id: runId, kind, customerId, steps: [], ctx: {} };
@@ -900,7 +935,7 @@ export class Platform {
       }
       case 'genuine_unusual':
         if (step === 0) { const p = b.addPayee({ customerId: cid, name: `${rng.pick(LAST)} Conveyancing Ltd`, kind: 'business', beneficiaryKey: b.key(), bank: rng.pick(BANKS), addedAt: T, cop: 'match', beneficiaryOpenedAt: T - 3000 * DAY }); run.ctx.payee = p.id; b.addEvent({ ts: T, customerId: cid, kind: 'payee_added', detail: `New payee ${p.name} added (CoP match)`, payeeId: p.id }); }
-        if (step === 1) { const sav = b.savings(cid); const amt = 18000; const src = sav ?? cur; const o = b.addTx({ ts: T, accountId: src.id, customerId: cid, dir: 'out', rail: 'INTERNAL', amount: amt, counterparty: 'Own current', reference: 'HOUSE' }); if (sav) b.addTx({ ts: T, accountId: cur.id, customerId: cid, dir: 'in', rail: 'INTERNAL', amount: amt, counterparty: 'Own savings', reference: 'HOUSE', linkedTxId: o.id }); else b.addTx({ ts: T, accountId: cur.id, customerId: cid, dir: 'in', rail: 'FPS', amount: amt, counterparty: 'Mortgage lender', reference: 'HOUSE', senderKey: 'LENDER' }); }
+        if (step === 1) { const sav = b.savings(cid); const amt = 30000; const src = sav ?? cur; const o = b.addTx({ ts: T, accountId: src.id, customerId: cid, dir: 'out', rail: 'INTERNAL', amount: amt, counterparty: 'Own current', reference: 'HOUSE' }); if (sav) b.addTx({ ts: T, accountId: cur.id, customerId: cid, dir: 'in', rail: 'INTERNAL', amount: amt, counterparty: 'Own savings', reference: 'HOUSE', linkedTxId: o.id }); else b.addTx({ ts: T, accountId: cur.id, customerId: cid, dir: 'in', rail: 'FPS', amount: amt, counterparty: 'Mortgage lender', reference: 'HOUSE', senderKey: 'LENDER' }); }
         if (step === 2) tx = b.pay({ customerId: cid, account: cur, payee: payeeOf(), amount: 16500, ts: T, reference: 'HOUSE DEPOSIT', dwell: 20, label });
         break;
     }

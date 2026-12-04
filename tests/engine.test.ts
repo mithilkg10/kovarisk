@@ -97,9 +97,9 @@ test('only the Financial Crime Lead can publish rules, and publishing re-scores 
   const p = new Platform(2026, NOW);
   p.dispatch({ type: 'login', at: NOW + 1, role: 'L2' });
   const cfg = { ...p.config, mediumAt: 60 };
-  assert.throws(() => p.dispatch({ type: 'publish_config', at: NOW + 2, config: cfg, summary: 'test' }), PermissionError);
+  assert.throws(() => p.dispatch({ type: 'publish_config', at: NOW + 2, config: cfg, summary: 'test', reason: 'Test change for the suite' }), PermissionError);
   p.dispatch({ type: 'switch_role', at: NOW + 3, role: 'LEAD' });
-  p.dispatch({ type: 'publish_config', at: NOW + 4, config: cfg, summary: 'test' });
+  p.dispatch({ type: 'publish_config', at: NOW + 4, config: cfg, summary: 'test', reason: 'Test change for the suite' });
   assert.equal(p.config.version, 2);
   for (const a of p.alerts.values()) {
     if (p.cases.get(a.caseId)!.status === 'closed') continue;

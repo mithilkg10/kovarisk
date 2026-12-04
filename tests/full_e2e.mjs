@@ -284,14 +284,15 @@ await check('case file downloads as JSON with the right case', async () => {
 // four eyes on a large case
 await check('a large case goes to four eyes and the Senior approves it from the desk', async () => {
   if (!bigId) {
-    // Create a large coached payment in the customer app, above the four eyes limit.
-    await go('/simulator');
-    await page.locator(`button:has-text('"Bank" calls about fraud')`).first().click();
-    await page.locator('input[aria-label="Amount"]').fill('12000');
-    await page.locator('button:has-text("Send £")').click(); await page.waitForTimeout(500);
-    await page.locator('main button:has-text("Open case")').click(); await page.waitForSelector('text=Why AL');
-    bigId = await caseIdOnPage();
-    assert((await page.locator('main').innerText()).includes('Your closing decision will go to a Senior Analyst'), 'not flagged for four eyes');
+    // Customer balances are realistic, so a case above the four eyes limit is taken from the open cases.
+    await go('/registry');
+    const ids = [...new Set(((await page.locator('main').innerText()).match(/\bVT\d{5}\b/g) ?? []))];
+    for (const cand of ids.slice(0, 40)) {
+      await go(`/cases/${cand}`);
+      const t = await page.locator('main').innerText().catch(() => '');
+      if (t.includes('Your closing decision will go to a Senior Analyst') && await page.locator('main button:has-text("Confirm fraud")').count()) { bigId = cand; break; }
+    }
+    assert(bigId, 'no open case above the four eyes limit');
     await page.locator('main button:has-text("Confirm fraud")').first().click();
     await modalConfirm('Request approval');
     assert((await page.locator('main').innerText()).includes('Requested by'), 'request not shown');
@@ -356,13 +357,16 @@ await check('a reload keeps the whole session: decisions, notes and the signed i
 // return flow
 await check('a returned approval request goes back to Amara with a reason', async () => {
   await switchTo('L1');
-  await go('/simulator');
-  await page.locator(`button:has-text('"Bank" calls about fraud')`).first().click();
-  await page.locator('input[aria-label="Amount"]').fill('15000');
-  await page.locator('button:has-text("Send £")').click(); await page.waitForTimeout(500);
-  await page.locator('main button:has-text("Open case")').click(); await page.waitForSelector('text=Why AL');
-  const id = await caseIdOnPage();
-  if (!(await page.locator('main button:has-text("Clear")').count())) throw new Error(`${id} cannot be decided (${(await page.locator('main').innerText()).slice(0, 80)})`);
+  // Customer balances are realistic now, so a case above the approval limit is taken from the open cases.
+  await go('/registry');
+  const ids = [...new Set(((await page.locator('main').innerText()).match(/\bVT\d{5}\b/g) ?? []))];
+  let id = '';
+  for (const cand of ids.slice(0, 40)) {
+    await go(`/cases/${cand}`);
+    const t = await page.locator('main').innerText().catch(() => '');
+    if (t.includes('Your closing decision will go to a Senior Analyst') && await page.locator('main button:has-text("Clear")').count()) { id = cand; break; }
+  }
+  if (!id) throw new Error(`no open case above the approval limit among ${ids.length}`);
   await page.locator('main button:has-text("Clear")').first().click(); await modalConfirm('Request approval');
   await switchTo('LEAD');
   await go(`/cases/${id}`);
@@ -487,8 +491,13 @@ await check('Lead edits a weight and a threshold, sees the impact, publishes v2;
   assert(after !== before, 'impact panel did not change');
   const sw = page.locator('[role=switch][aria-label="Y02 enabled"]');
   if (await sw.count()) { await sw.click(); await sw.click(); }
-  await page.locator('main button:has-text("Publish")').first().click(); await page.waitForTimeout(400);
+  await page.locator('main button:has-text("Publish")').first().click(); await page.waitForTimeout(300);
+  const confirm = page.locator('[role=dialog] button:has-text("Publish")');
+  assert(await confirm.isDisabled(), 'publish allowed without a reason');
+  await page.fill('#rule-reason', 'Too many genuine payments interrupted last week');
+  await confirm.click(); await page.waitForTimeout(400);
   assert((await page.locator('body').innerText()).includes('v2'), 'no v2 after publish');
+  assert(await page.locator('button:has-text("Roll back to v1")').count(), 'no rollback offered');
   await switchTo('L1');
   await page.locator('[aria-label^="Notifications"]').click(); await page.waitForTimeout(200);
   assert((await page.locator('body').innerText()).includes('Rule set v2 is live'), 'investigator not told');

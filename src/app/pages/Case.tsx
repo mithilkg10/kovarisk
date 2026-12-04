@@ -7,9 +7,10 @@ import { LuFolderOpen, LuDownload, LuShieldCheck as LuSealed, LuPrinter } from '
 import { RULE_BY_ID } from '../../engine/rules';
 import { TYPOLOGY_LABEL } from '../../engine/types';
 import { DAY } from '../../engine/rng';
-import { OUTCOME_LABEL, REASON_CODES, ROLE_LABEL, STATUS_LABEL, actionLabel, userById, type Alert, type Case, type CloseAction, type Platform } from '../platform';
+import { OUTCOME_LABEL, reasonCodesFor, ROLE_LABEL, STATUS_LABEL, actionLabel, userById, type Alert, type Case, type CloseAction, type Platform } from '../platform';
 import { caseAlerts, caseTimeline, type TimelineItem } from '../selectors';
 import { act, navigate, useNow, usePlatform, toast } from '../store';
+import { maskNameInText } from '../../engine/copilot';
 import { downloadFile, ago, Avatar, bandChip, bandColor, Card, cx, Empty, fmtDateTime, fmtTime, gbp, Link, Masked, maskAcct, maskEmail, maskKey, maskName, maskPhone, Modal, RiskGauge, ScoreChip, SectionTitle, SlaTimer, Tabs } from '../ui/kit';
 import { NotFound } from './NotFound';
 
@@ -377,7 +378,7 @@ function DecisionPanel({ p, c, value }: { p: Platform; c: Case; value: number })
     window.addEventListener('keydown', h);
     return () => window.removeEventListener('keydown', h);
   }, [c.status, p.user.role]);
-  const open = (f: NonNullable<typeof form>) => { setForm(f); setReason(REASON_CODES[f][0]); setNote(''); };
+  const open = (f: NonNullable<typeof form>) => { setForm(f); setReason(reasonCodesFor(f, c.typology)[0]); setNote(''); };
   const submit = () => {
     if (!form) return;
     let err: string | null;
@@ -419,8 +420,8 @@ function DecisionPanel({ p, c, value }: { p: Platform; c: Case; value: number })
         </div>
         {!canApprove && <p className="t3 mt-3 text-[12.5px] leading-5">{own ? 'You raised this request, so someone else must approve it.' : 'Switch to Senior Analyst or Crime Lead in the top right to approve.'}</p>}
         <div className="mt-3 flex gap-2">
-          <button className="btn btn-primary flex-1" onClick={() => act({ type: 'approve', caseId: c.id }, 'Approved and closed')}><LuCircleCheck /> Approve</button>
-          <button className="btn flex-1" onClick={() => act({ type: 'reject', caseId: c.id, note: rejectNote || 'Needs more evidence' }, 'Request returned to investigator')}>Reject</button>
+          <button className="btn btn-primary flex-1" disabled={!canApprove} title={canApprove ? undefined : 'Needs a Senior Analyst or the Crime Lead who did not raise the request'} onClick={() => act({ type: 'approve', caseId: c.id }, 'Approved and closed')}><LuCircleCheck /> Approve</button>
+          <button className="btn flex-1" disabled={!canApprove} onClick={() => act({ type: 'reject', caseId: c.id, note: rejectNote || 'Needs more evidence' }, 'Request returned to investigator')}>Reject</button>
         </div>
         <input className="input mt-2" placeholder="Reason if rejecting (optional)" value={rejectNote} onChange={(e) => setRejectNote(e.target.value)} />
       </Card>
@@ -462,7 +463,7 @@ function DecisionPanel({ p, c, value }: { p: Platform; c: Case; value: number })
         {form && (
           <div>
             <label className="label">Reason code</label>
-            <select className="select mt-1.5" value={reason} onChange={(e) => setReason(e.target.value)}>{REASON_CODES[form].map((r) => <option key={r}>{r}</option>)}</select>
+            <select className="select mt-1.5" value={reason} onChange={(e) => setReason(e.target.value)}>{reasonCodesFor(form, c.typology).map((r) => <option key={r}>{r}</option>)}</select>
             <label className="label mt-4 block">Note</label>
             <textarea className="textarea mt-1.5" rows={3} value={note} onChange={(e) => setNote(e.target.value)} placeholder="What did you check?" />
             {form === 'confirm_fraud' && <p className="t3 mt-3 text-[12px] leading-5">Held payments will be blocked and the receiving accounts added to the watchlist. Any other open alert paying those accounts is rescored immediately.</p>}
@@ -494,19 +495,26 @@ function Sar({ p, c }: { p: Platform; c: Case }) {
       </div>
       {c.sar?.status === 'draft' && p.user.role !== 'LEAD' && <div className="t3 mt-2 text-[12px]">Waiting for the nominated officer (Financial Crime Lead) to approve.</div>}
       <Modal open={open} onClose={() => setOpen(false)} title={`SAR for ${c.id}`} width={640}>
-        <pre className="prose-pre max-h-[55vh] overflow-auto">{c.sar?.text}</pre>
+        <pre className="prose-pre max-h-[55vh] overflow-auto">{privacyText(p, c, c.sar?.text ?? '')}</pre>
         <div className="t3 mt-3 text-[12px]">Drafted by {userById(c.sar?.draftedBy)?.name}{c.sar?.approvedBy && ` · approved by ${userById(c.sar.approvedBy)?.name}`}</div>
-        <div className="mt-4 flex justify-end gap-2"><button className="btn" onClick={() => { navigator.clipboard?.writeText(c.sar?.text ?? ''); toast('Copied', 'ok'); }}><LuCopy /> Copy</button><button className="btn btn-primary" onClick={() => navigate(`/reports?case=${c.id}`)}>Open printable pack</button></div>
+        <div className="mt-4 flex justify-end gap-2"><button className="btn" onClick={() => { navigator.clipboard?.writeText(privacyText(p, c, c.sar?.text ?? '')); toast('Copied', 'ok'); }}><LuCopy /> Copy</button><button className="btn btn-primary" onClick={() => navigate(`/reports?case=${c.id}`)}>Open printable pack</button></div>
       </Modal>
     </div>
   );
 }
 
 // ---------- Copilot ----------
+/** Draft text shows the customer's name masked, like the case header, unless it was revealed with a reason. */
+export function privacyText(p: Platform, c: Case, text: string) {
+  const cust = p.customer(c.customerId);
+  const revealed = p.revealed.some((r) => r.customerId === cust.id && r.field === 'Customer name');
+  return revealed ? text : maskNameInText(text, cust.name, cust.segment);
+}
+
 function Copilot({ p, c }: { p: Platform; c: Case }) {
   const [tab, setTab] = useState<'summary' | 'script'>('summary');
   const out = useMemo(() => p.copilot(c), [p.version, c.id]);
-  const text = tab === 'summary' ? out.summary : out.script;
+  const text = privacyText(p, c, tab === 'summary' ? out.summary : out.script);
   return (
     <Card>
       <div className="mb-3 flex items-center justify-between">

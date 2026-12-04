@@ -25,16 +25,19 @@ export function SimulatorPage() {
   const set = (patch: Partial<SimSpec>) => setSpec((s) => ({ ...s, ...patch, customerId: custId }));
   const cur = p.b.current(custId);
   const sav = p.b.savings(custId);
-  const bal = p.engine.store.balanceBefore(cur.id, Date.now() + 1);
+  // The ledger records a payment when it is made. Held or questioned payments have not left the account, so they are added back and shown as on hold.
+  const onHold = [...p.sims.values()].filter((x) => x.spec.customerId === custId && (x.stage === 'held' || x.stage === 'question')).reduce((a, x) => a + x.spec.amount, 0);
+  const ledger = p.engine.store.balanceBefore(cur.id, Date.now() + 1);
+  const bal = Math.max(0, ledger);
   const savBal = sav ? p.engine.store.balanceBefore(sav.id, Date.now() + 1) : 0;
   const sim = simId ? p.sims.get(simId) : undefined;
 
   const presets: Preset[] = [
     { name: 'Pay a friend', desc: 'Known payee, normal amount', apply: (s) => ({ ...s, payeeMode: 'known', knownPayeeId: known[0]?.id, amount: 45, reference: 'DINNER', onCall: false, remoteAccess: false, newDevice: false, simSwap: false, cop: 'match', newAccount: false }) },
-    { name: '"Bank" calls about fraud', desc: 'On a call, new payee, no name match', apply: (s) => ({ ...s, payeeMode: 'new', newPayeeName: 'Secure Holding Acc', amount: Math.round(Math.max(800, bal * 0.85)), reference: 'SAFE ACCOUNT', onCall: true, remoteAccess: false, newDevice: false, simSwap: false, cop: 'no_match', newAccount: true }) },
-    { name: 'Remote access "refund"', desc: 'Screen sharing app running', apply: (s) => ({ ...s, payeeMode: 'new', newPayeeName: 'R Patel', amount: 2400, reference: 'REFUND', onCall: true, remoteAccess: true, newDevice: false, simSwap: false, cop: 'close', newAccount: true }) },
-    { name: 'Stolen phone number', desc: 'SIM swap and a new device', apply: (s) => ({ ...s, payeeMode: 'new', newPayeeName: 'K Mensah', amount: Math.round(Math.max(600, bal * 0.95)), reference: 'X', onCall: false, remoteAccess: false, newDevice: true, simSwap: true, cop: 'no_match', newAccount: true }) },
-    { name: 'Paying a builder', desc: 'New but legitimate payee', apply: (s) => ({ ...s, payeeMode: 'new', newPayeeName: 'Elmstead Builders', amount: 1800, reference: 'KITCHEN', onCall: false, remoteAccess: false, newDevice: false, simSwap: false, cop: 'match', newAccount: false }) },
+    { name: '"Bank" calls about fraud', desc: 'On a call, new payee, no name match', apply: (s) => ({ ...s, payeeMode: 'new', newPayeeName: 'Secure Holding Acc', amount: Math.round(Math.min(bal * 0.9, Math.max(800, bal * 0.85))), reference: 'SAFE ACCOUNT', onCall: true, remoteAccess: false, newDevice: false, simSwap: false, cop: 'no_match', newAccount: true }) },
+    { name: 'Remote access "refund"', desc: 'Screen sharing app running', apply: (s) => ({ ...s, payeeMode: 'new', newPayeeName: 'R Patel', amount: Math.min(2400, Math.round(bal * 0.8)), reference: 'REFUND', onCall: true, remoteAccess: true, newDevice: false, simSwap: false, cop: 'close', newAccount: true }) },
+    { name: 'Stolen phone number', desc: 'SIM swap and a new device', apply: (s) => ({ ...s, payeeMode: 'new', newPayeeName: 'K Mensah', amount: Math.round(Math.min(bal * 0.95, Math.max(600, bal * 0.95))), reference: 'X', onCall: false, remoteAccess: false, newDevice: true, simSwap: true, cop: 'no_match', newAccount: true }) },
+    { name: 'Paying a builder', desc: 'New but legitimate payee', apply: (s) => ({ ...s, payeeMode: 'new', newPayeeName: 'Elmstead Builders', amount: Math.min(1800, Math.round(bal * 0.6)), reference: 'KITCHEN', onCall: false, remoteAccess: false, newDevice: false, simSwap: false, cop: 'match', newAccount: false }) },
   ];
 
   const send = () => {
@@ -92,7 +95,8 @@ export function SimulatorPage() {
                 <div className="flex items-center justify-between"><span className="text-[13px] font-semibold">Larkfield</span><span className="text-[11px] opacity-60">Hi {cust.name.split(' ')[0]}</span></div>
                 <div className="mt-4 rounded-2xl p-4" style={{ background: 'linear-gradient(135deg, #312e81, #6d28d9)' }}>
                   <div className="text-[11px] text-white/70">Current account</div>
-                  <div className="mono mt-1 text-[22px] font-semibold text-white">{gbp(bal, 2)}</div>
+                  <div className="mono mt-1 text-[22px] font-semibold text-white">{gbp(bal + onHold, 2)}</div>
+                  {onHold > 0 && <div className="mt-0.5 text-[11px] text-white/80">{gbp(onHold, 2)} on hold, not sent</div>}
                   {sav && <div className="mt-1 text-[11px] text-white/70">Savings {gbp(savBal, 2)}</div>}
                 </div>
                 <div className="mt-4 text-[12px] font-semibold">Send money</div>
@@ -117,7 +121,8 @@ export function SimulatorPage() {
                   <input className="input mono h-11 text-[20px]" type="number" min={1} max={1000000} value={spec.amount} onChange={(e) => set({ amount: Math.max(0, Number(e.target.value)) })} aria-label="Amount" />
                 </div>
                 <input className="input mt-2 h-9 text-[12.5px]" placeholder="Reference" value={spec.reference} onChange={(e) => set({ reference: e.target.value.toUpperCase().slice(0, 18) })} />
-                <button className="btn btn-primary btn-lg mt-auto w-full" onClick={send} disabled={!(spec.amount > 0 && spec.amount <= 1_000_000) || (spec.payeeMode === 'known' && !spec.knownPayeeId)}>Send {gbp(spec.amount)} <LuArrowRight /></button>
+                <button className="btn btn-primary btn-lg mt-auto w-full" onClick={send} disabled={!(spec.amount > 0 && spec.amount <= 1_000_000) || spec.amount > bal || (spec.payeeMode === 'known' && !spec.knownPayeeId)}>Send {gbp(spec.amount)} <LuArrowRight /></button>
+                {spec.amount > bal && <div className="mt-1.5 text-center text-[11px] text-[var(--high)]">More than the available balance</div>}
               </div>
             ) : (
               <PhoneResult simId={sim.id} onBack={() => setSimId(null)} />

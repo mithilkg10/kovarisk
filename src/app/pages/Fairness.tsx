@@ -13,6 +13,8 @@ const SCEN_LABEL: Record<TruthLabel['scenario'], string> = {
   romance_investment: 'Romance or investment', invoice_redirection: 'Invoice redirection', genuine_unusual: 'Genuine but unusual', background: 'Everyday payments',
 };
 
+const MIN_FLAGGED = 10;
+
 export function FairnessPage() {
   const p = usePlatform();
   const [dim, setDim] = useState<FairnessDimension>('ageBand');
@@ -34,7 +36,8 @@ export function FairnessPage() {
     return [...m.entries()].sort((a, b) => (a[0] === 'background' ? 1 : b[0] === 'background' ? -1 : 0));
   }, [p.version]);
   const maxFpr = Math.max(...fx.rows.map((r) => r.fpr), fx.overallFpr * 1.3, 0.001);
-  const warnings = fx.rows.filter((r) => r.warn);
+  // A group is only flagged when at least MIN_FLAGGED genuine payments were interrupted; smaller counts move too much by chance.
+  const warnings = fx.rows.filter((r) => r.warn && r.flaggedGenuine >= MIN_FLAGGED);
 
   return (
     <div>
@@ -52,7 +55,7 @@ export function FairnessPage() {
               <tbody>
                 {fx.rows.map((r) => (
                   <tr key={r.group}>
-                    <td className="font-medium">{r.group}{r.warn && <span className="chip chip-med ml-2 h-[18px] text-[10px]">review</span>}</td>
+                    <td className="font-medium">{r.group}{r.warn && r.flaggedGenuine >= MIN_FLAGGED && <span className="chip chip-med ml-2 h-[18px] text-[10px]">review</span>}{r.warn && r.flaggedGenuine < MIN_FLAGGED && <span className="chip ml-2 h-[18px] text-[10px]" title={`Only ${r.flaggedGenuine} interruptions: too few to judge`}>small sample</span>}</td>
                     <td className="mono tnum text-right">{r.genuine}</td>
                     <td className="mono tnum text-right">{r.flaggedGenuine}</td>
                     <td><HBar value={r.fpr} max={maxFpr} color={r.warn ? 'var(--med)' : 'var(--accent)'} label={pct(r.fpr, 2)} /></td>
@@ -63,7 +66,7 @@ export function FairnessPage() {
               </tbody>
             </table>
           </div>
-          <p className="t3 mt-3 text-[12px]">Overall genuine interruption rate {pct(fx.overallFpr, 2)}. Older customers are targeted more by impersonation scams, so some difference is expected; the point is to see it and decide, not to hide it.</p>
+          <p className="t3 mt-3 text-[12px]">Overall genuine interruption rate {pct(fx.overallFpr, 2)}, last 30 days. Groups are flagged only with {MIN_FLAGGED} or more interruptions.{dim === 'ageBand' ? ' Older customers are targeted more by impersonation scams, so some difference is expected; the point is to see it and decide, not to hide it.' : ''}</p>
         </Card>
         <div className="space-y-4">
           <Card>

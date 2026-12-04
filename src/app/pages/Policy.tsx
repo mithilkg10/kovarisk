@@ -2,9 +2,10 @@ import { useMemo, useRef, useState } from 'react';
 import { LuFileSearch, LuUpload, LuPlay, LuPrinter, LuCheck, LuPencil, LuQuote, LuTriangleAlert, LuExternalLink, LuBuilding2, LuFileText, LuCopy } from 'react-icons/lu';
 import { AREA_LABEL, declaredProfile, OBLIGATIONS, scorePolicy, STATUS_LABEL, topGaps, type ObligationResult, type PolicyStatus } from '../../engine/policy';
 import { userById, type PolicyCheck } from '../platform';
-import { act, toast, usePlatform } from '../store';
+import { act, toast, usePath, usePlatform } from '../store';
 import { Card, cx, Empty, fmtDateTime, gbp, Modal, PageHeader, SectionTitle } from '../ui/kit';
 import { amlSarNarrative, DEMO_CUSTOMER, DEMO_DOC_NAME, DEMO_POLICY, firstBreachWeek, INCIDENT_RULES, OBSERVED_WEEKS, profileDrift } from '../policyDemo';
+import { readDocument } from '../docText';
 
 const OB = new Map(OBLIGATIONS.map((o) => [o.id, o]));
 const statusChip = (s: PolicyStatus) => (s === 'met' ? 'chip-low' : s === 'partial' ? 'chip-med' : 'chip-high');
@@ -16,7 +17,9 @@ const finalStatus = (chk: PolicyCheck, r: ObligationResult) => chk.reviews.get(r
 
 export function PolicyPage() {
   const p = usePlatform();
-  const [selId, setSelId] = useState<string | null>(null);
+  const path = usePath();
+  const fromUrl = new URLSearchParams(path.split('?')[1] ?? '').get('check');
+  const [selId, setSelId] = useState<string | null>(fromUrl);
   const checks = p.policyChecks;
   const sel = checks.find((c) => c.id === selId) ?? checks[checks.length - 1];
   return (
@@ -41,7 +44,7 @@ export function PolicyPage() {
             )}
           </Card>
         </div>
-        <div className="min-w-0">{sel ? <Result chk={sel} /> : <Card><Empty icon={<LuFileSearch />} title="Nothing checked yet" sub="Load the demo customer, Ashby Bullion Ltd, and press Run check. Or upload any AML policy as a text file." /></Card>}</div>
+        <div className="min-w-0">{sel ? <Result chk={sel} /> : <Card><Empty icon={<LuFileSearch />} title="Nothing checked yet" sub="Load the demo customer, Ashby Bullion Ltd, and press Run check. Or upload any AML policy as a PDF, Word or text file." /></Card>}</div>
       </div>
     </div>
   );
@@ -54,10 +57,21 @@ function NewCheck({ onDone }: { onDone: (id: string) => void }) {
   const [text, setText] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
   const loadDemo = () => { setCustomer(DEMO_CUSTOMER); setDocName(DEMO_DOC_NAME); setText(DEMO_POLICY); };
+  const [reading, setReading] = useState(false);
   const onFile = async (f: File | undefined) => {
     if (!f) return;
-    if (!/\.(txt|md|text)$/i.test(f.name)) { toast('This prototype reads text files. Save the policy as .txt, or paste its text.', 'error'); return; }
-    setDocName(f.name); setText(await f.text());
+    if (f.size > 20 * 1024 * 1024) { toast('The file is larger than 20 MB.', 'error'); return; }
+    setReading(true);
+    try {
+      const t = await readDocument(f);
+      setDocName(f.name); setText(t);
+      toast(`Read ${t.split(/\s+/).length.toLocaleString('en-GB')} words from ${f.name}. Check the text below, then run the check.`, 'ok');
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Could not read this file.', 'error');
+    } finally {
+      setReading(false);
+      if (fileRef.current) fileRef.current.value = '';
+    }
   };
   const run = () => {
     // Account data exists only for the demo customer, so only it gets the declared against actual comparison.
@@ -68,18 +82,18 @@ function NewCheck({ onDone }: { onDone: (id: string) => void }) {
   };
   return (
     <Card>
-      <SectionTitle title="New check" sub="Text files or pasted text. Nothing leaves this browser tab." />
+      <SectionTitle title="New check" sub="PDF, Word (.docx), text, or pasted text. The file is read in this browser tab and never uploaded." />
       <button className="btn btn-sm mb-3 w-full" onClick={loadDemo}><LuBuilding2 /> Load demo customer: {DEMO_CUSTOMER}</button>
       <label className="label mb-1 block" htmlFor="pc-cust">Business customer</label>
       <input id="pc-cust" className="input mb-3" placeholder="Customer name" value={customer} onChange={(e) => setCustomer(e.target.value)} />
       <div className="mb-1 flex items-center justify-between"><label className="label" htmlFor="pc-text">AML policy</label><span className="t3 text-[11.5px]">{docName || 'no file'}</span></div>
-      <textarea id="pc-text" className="textarea mono h-[180px] w-full text-[11.5px] leading-[17px]" placeholder="Paste the customer's AML policy here, or upload a .txt file" value={text} onChange={(e) => { setText(e.target.value); if (!docName) setDocName('pasted_text.txt'); }} />
-      <input ref={fileRef} type="file" accept=".txt,.md,text/plain" className="hidden" onChange={(e) => void onFile(e.target.files?.[0])} />
+      <textarea id="pc-text" className="textarea mono h-[180px] w-full text-[11.5px] leading-[17px]" placeholder="Paste the customer's AML policy here, or upload a PDF, Word or text file" value={text} onChange={(e) => { setText(e.target.value); if (!docName) setDocName('pasted_text.txt'); }} />
+      <input ref={fileRef} type="file" accept=".pdf,.docx,.txt,.md,application/pdf,text/plain,application/vnd.openxmlformats-officedocument.wordprocessingml.document" className="hidden" onChange={(e) => void onFile(e.target.files?.[0])} />
       <div className="mt-3 flex gap-2">
-        <button className="btn flex-1" onClick={() => fileRef.current?.click()}><LuUpload /> Upload .txt</button>
+        <button className="btn flex-1" disabled={reading} onClick={() => fileRef.current?.click()}><LuUpload /> {reading ? 'Reading…' : 'Upload PDF, Word or text'}</button>
         <button className="btn btn-primary flex-1" onClick={run} disabled={!text.trim()}><LuPlay /> Run check</button>
       </div>
-      <p className="t3 mt-3 text-[11.5px] leading-[17px]">Checks {OBLIGATIONS.length} obligations across six areas. Pattern matcher in the browser: the same document always gives the same result. Readiness support, not legal advice.</p>
+      <p className="t3 mt-3 text-[11.5px] leading-[17px]">Checks {OBLIGATIONS.length} obligations across six areas. Evidence engine in the browser: each rule needs specific elements in the firm's own words, negated statements do not count, and the same document always gives the same result. Readiness support, not legal advice.</p>
     </Card>
   );
 }
@@ -110,7 +124,7 @@ function Result({ chk }: { chk: PolicyCheck }) {
           </div>
           <div className="flex items-center gap-6">
             <ScoreBlock label="Engine score" score={engine.score} rag={engine.rag} />
-            <ScoreBlock label={`Signed off (${reviewed}/${results.length} reviewed)`} score={signed.score} rag={signed.rag} />
+            <ScoreBlock label={`After review (${reviewed}/${results.length} reviewed)`} score={signed.score} rag={signed.rag} />
           </div>
         </div>
         <div className="mt-4 flex flex-wrap gap-2">

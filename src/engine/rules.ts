@@ -33,7 +33,7 @@ export const RULES: RuleDef[] = [
   { id: 'P05', name: 'Rapid payment burst', category: 'Payment', weight: 10, description: 'Third or later payment within 60 minutes.',
     test: (f) => f.velocity60m >= 2, reason: (f) => `${f.velocity60m + 1} payments in the last 60 minutes.` },
   { id: 'P06', name: 'Balance drain', category: 'Payment', weight: 12, description: 'Payment takes 70% or more of the available balance and is over £500.',
-    test: (f) => f.drainRatio >= 0.7 && f.amount > 500, reason: (f) => `Takes ${Math.round(f.drainRatio * 100)}% of the ${gbp(f.balanceBefore)} balance.` },
+    test: (f) => f.drainRatio >= 0.7 && f.amount > 500, reason: (f) => (f.balanceBefore > 0 ? `Takes ${Math.round(f.drainRatio * 100)}% of the ${gbp(f.balanceBefore)} balance.` : 'The account has no available balance for this payment.') },
   { id: 'P07', name: 'Savings swept then sent', category: 'Payment', weight: 12, description: 'Money moved in from savings within 2 hours covers at least half the payment.',
     test: (f) => f.savingsSweep2h >= f.amount * 0.5, reason: (f) => `${gbp(f.savingsSweep2h)} moved from savings within the last 2 hours.` },
   { id: 'P08', name: 'Payee created minutes ago', category: 'Payment', weight: 8, description: 'Payee was added less than 30 minutes before the payment.',

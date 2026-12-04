@@ -108,7 +108,7 @@ export function LoginPage() {
 
             <div className="fade-up mt-8 grid grid-cols-3 gap-4 sm:gap-6" style={{ animationDelay: '240ms' }}>
               <Stat value={`${Math.round(k.recall30 * 100)}%`} label="of fraud payments flagged, 30 days" />
-              <Stat value={`${(k.fpr7 * 100).toFixed(1)}%`} label="of genuine payments interrupted" />
+              <Stat value={`${(k.fpr7 * 100).toFixed(2)}%`} label="of genuine payments interrupted, 7 days" />
               <Stat value={k.paymentsScored24h.toLocaleString('en-GB')} label="payments scored in 24 hours" />
             </div>
           </section>

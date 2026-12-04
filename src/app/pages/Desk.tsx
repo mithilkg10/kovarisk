@@ -21,7 +21,7 @@ export function DeskPage() {
   const myPending = all.filter((c) => c.pending?.by === u.id);
   const approvals = all.filter((c) => c.status === 'awaiting_approval' && c.pending?.by !== u.id);
   const escalated = all.filter((c) => c.status === 'escalated' && c.assignee === u.id);
-  const unassigned = all.filter((c) => c.status !== 'closed' && !c.assignee).sort((a, b) => (b.band === 'high' ? 1 : 0) - (a.band === 'high' ? 1 : 0) || a.slaDueAt - b.slaDueAt);
+  const unassigned = all.filter((c) => c.status !== 'closed' && !c.assignee).sort((a, b) => b.score - a.score || a.slaDueAt - b.slaDueAt);
   const closedByMe = all.filter((c) => c.closedBy === u.id && (c.closedAt ?? 0) >= now - 7 * 86400000).length;
   const pickNext = () => {
     const c = unassigned[0];
@@ -34,7 +34,7 @@ export function DeskPage() {
     ? `${mine.length} case${mine.length === 1 ? '' : 's'} on your desk${unassigned.length ? `, ${unassigned.length} waiting in the queue` : ''}.`
     : u.role === 'L2'
       ? `${escalated.length} escalated to you and ${approvals.length} waiting for your approval.`
-      : `${all.filter((c) => c.sar?.status === 'draft').length} SAR drafts to sign off. Rule set v${p.config.version} is live.`;
+      : `${all.filter((c) => c.sar?.status === 'draft').length + p.policyChecks.filter((x) => x.sar?.status === 'draft').length} SAR drafts to sign off. Rule set v${p.config.version} is live.`;
 
   return (
     <div>
@@ -71,8 +71,8 @@ export function DeskPage() {
         </>}
       </div>
 
-      <div className="grid gap-4 xl:grid-cols-[1fr_400px]">
-        <div className="space-y-4">
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_400px]">
+        <div className="min-w-0 space-y-4">
           {u.role === 'L1' && <>
             <CaseList title="My cases" sub="Assigned to you, most urgent first" cases={mine} empty="Nothing assigned to you. Pick up the next case from the queue." />
             {myPending.length > 0 && <CaseList title="Waiting on a Senior Analyst" sub="Closures above the four eyes limit that you sent for approval" cases={myPending} />}
@@ -170,10 +170,17 @@ function Approvals({ cases }: { cases: Case[] }) {
 function Sars() {
   const p = usePlatform();
   const drafts = [...p.cases.values()].filter((c) => c.sar?.status === 'draft');
+  const amlDrafts = p.policyChecks.filter((x) => x.sar?.status === 'draft');
   return (
     <Card>
-      <SectionTitle title="SARs waiting for the nominated officer" sub="Drafted from case evidence by investigators" right={<span className="mono t3 text-[12px]">{drafts.length}</span>} />
-      {drafts.length === 0 ? <p className="t3 text-[13px]">No drafts waiting. When an investigator drafts a SAR it appears here.</p> : drafts.map((c) => (
+      <SectionTitle title="SARs waiting for the nominated officer" sub="Drafted from case evidence and AML incidents by investigators" right={<span className="mono t3 text-[12px]">{drafts.length + amlDrafts.length}</span>} />
+      {amlDrafts.map((x) => (
+        <div key={x.id} className="flex flex-wrap items-center gap-3 border-b py-2.5 text-[13px] hairline">
+          <span className="mono font-medium">{x.id}</span><span className="t2">AML incident · {x.customer}</span><span className="t3">by {userById(x.sar!.draftedBy)?.name}</span>
+          <span className="ml-auto flex gap-2"><button className="btn btn-sm" onClick={() => navigate(`/policy?check=${x.id}`)}>Read</button><button className="btn btn-primary btn-sm" onClick={() => act({ type: 'policy_sar_approve', checkId: x.id }, 'SAR approved')}>Approve</button></span>
+        </div>
+      ))}
+      {drafts.length + amlDrafts.length === 0 ? <p className="t3 text-[13px]">No drafts waiting. When an investigator drafts a SAR it appears here.</p> : drafts.map((c) => (
         <div key={c.id} className="flex flex-wrap items-center gap-3 border-b py-2.5 text-[13px] hairline">
           <span className="mono font-medium">{c.id}</span><span className="t2">{TYPOLOGY_LABEL[c.typology]}</span><span className="t3">by {userById(c.sar!.draftedBy)?.name}</span>
           <span className="ml-auto flex gap-2"><button className="btn btn-sm" onClick={() => navigate(`/reports?case=${c.id}`)}>Read</button><button className="btn btn-primary btn-sm" onClick={() => act({ type: 'sar_approve', caseId: c.id }, 'SAR approved')}>Approve</button></span>

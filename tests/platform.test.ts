@@ -320,7 +320,7 @@ describe('permissions matrix', () => {
         run = () => p.dispatch({ type: 'approve', at: at(), caseId: c.id });
       } else if (what === 'publish') {
         as(role);
-        run = () => p.dispatch({ type: 'publish_config', at: at(), config: { ...p.config, mediumAt: 45 }, summary: 'x' });
+        run = () => p.dispatch({ type: 'publish_config', at: at(), config: { ...p.config, mediumAt: 45 }, summary: 'x', reason: 'Test change for the suite' });
       } else if (what === 'sar_approve') {
         as('LEAD');
         const c = smallOpen(p);
@@ -540,7 +540,7 @@ describe('guards against invalid actions', () => {
     const { p, at, as } = fresh();
     as('LEAD');
     for (const bad of [{ mediumAt: 80, highAt: 70 }, { mediumAt: 0, highAt: 75 }, { mediumAt: 40, highAt: 101 }, { fourEyesAmount: -5 }]) {
-      assert.throws(() => p.dispatch({ type: 'publish_config', at: at(), config: { ...p.config, ...bad }, summary: 'bad' }), `accepted ${JSON.stringify(bad)}`);
+      assert.throws(() => p.dispatch({ type: 'publish_config', at: at(), config: { ...p.config, ...bad }, summary: 'bad', reason: 'Test change for the suite' }), `accepted ${JSON.stringify(bad)}`);
     }
     assert.equal(p.config.version, 1);
   });
@@ -572,7 +572,7 @@ function runSim(p: Platform, at: () => number, want: 'low' | 'medium' | 'high'):
       const payee = [...p.engine.store.payees.values()].find((x) => x.customerId === c.id);
       if (s.payeeMode === 'known' && !payee) continue;
       const spec: SimSpec = { customerId: c.id, payeeMode: 'new', knownPayeeId: payee?.id, newPayeeName: 'Sam Test', amount: 100, reference: 'TEST', onCall: false, remoteAccess: false, newDevice: false, simSwap: false, cop: 'match', newAccount: false, ...s };
-      p.dispatch({ type: 'sim_pay', at: at(), spec });
+      try { p.dispatch({ type: 'sim_pay', at: at(), spec }); } catch (e) { if (/Not enough money/.test(String(e))) continue; throw e; }
       const sim = [...p.sims.values()].pop()!;
       if (sim.band === want) return sim.id;
       // tidy up: close any case this created so the next attempt starts clean
@@ -699,7 +699,7 @@ describe('notifications', () => {
   test('publishing rules tells the analysts, not the publisher', () => {
     const { p, at, as } = fresh();
     as('LEAD');
-    p.dispatch({ type: 'publish_config', at: at(), config: { ...p.config, mediumAt: 45 }, summary: 'Raise medium' });
+    p.dispatch({ type: 'publish_config', at: at(), config: { ...p.config, mediumAt: 45 }, summary: 'Raise medium', reason: 'Test change for the suite' });
     assert.ok(p.inbox(ACCOUNTS.L1.id).some((n) => n.kind === 'config'));
     assert.ok(p.inbox(ACCOUNTS.L2.id).some((n) => n.kind === 'config'));
     assert.ok(!p.inbox(ACCOUNTS.LEAD.id).some((n) => n.kind === 'config'));
@@ -759,7 +759,7 @@ describe('session persistence', () => {
     p.dispatch({ type: 'switch_role', at: at(), role: 'LEAD' });
     p.dispatch({ type: 'approve', at: at(), caseId: c2.id });
     p.dispatch({ type: 'sar_approve', at: at(), caseId: c1.id });
-    p.dispatch({ type: 'publish_config', at: at(), config: { ...p.config, mediumAt: 42 }, summary: 'tune' });
+    p.dispatch({ type: 'publish_config', at: at(), config: { ...p.config, mediumAt: 42 }, summary: 'tune', reason: 'Test change for the suite' });
     p.dispatch({ type: 'lab_step', at: at(), runId: 'LABR', kind: 'safe_account', step: 0 });
     p.dispatch({ type: 'lab_step', at: at(), runId: 'LABR', kind: 'safe_account', step: 1 });
     runSim(p, at, 'high');
@@ -808,7 +808,7 @@ describe('randomised session fuzzing', () => {
             case 'switch': return { type: 'switch_role', at: at(), role: pick(ROLES) };
             case 'reveal': return { type: 'reveal', at: at(), customerId: c.customerId, field: 'Phone', reason: 'fuzz' };
             case 'read': return { type: 'notif_read', at: at(), ids: [] };
-            case 'publish': return { type: 'publish_config', at: at(), config: { ...p.config, mediumAt: 35 + Math.floor(r() * 20), highAt: 70 + Math.floor(r() * 20) }, summary: 'fuzz' };
+            case 'publish': return { type: 'publish_config', at: at(), config: { ...p.config, mediumAt: 35 + Math.floor(r() * 20), highAt: 70 + Math.floor(r() * 20) }, summary: 'fuzz', reason: 'Test change for the suite' };
             case 'lab': { const k = pick(Object.keys(Platform.LAB_STEPS) as LabKind[]); const id = `FZ${seed}${k}`; const step = labRuns[id] ?? 0; labRuns[id] = Math.min(step + 1, Platform.LAB_STEPS[k].length - 1); return { type: 'lab_step', at: at(), runId: id, kind: k, step }; }
             case 'sim': {
               const cust = pick([...p.engine.store.customers.values()].slice(0, 300));
@@ -832,4 +832,30 @@ describe('randomised session fuzzing', () => {
       assert.equal(k.heldNow, [...q.alerts.values()].filter((a) => a.status === 'held').reduce((x, a) => x + a.amount, 0));
     });
   }
+});
+
+describe('review fixes', () => {
+  test('a payment larger than the balance is refused', () => {
+    const { p, at, as } = fresh();
+    as('L1');
+    const c = [...p.engine.store.customers.values()].find((x) => x.segment === 'personal')!;
+    const spec: SimSpec = { customerId: c.id, payeeMode: 'new', newPayeeName: 'Sam Test', amount: 999_999, reference: 'T', onCall: false, remoteAccess: false, newDevice: false, simSwap: false, cop: 'match', newAccount: false };
+    assert.throws(() => p.dispatch({ type: 'sim_pay', at: at(), spec }), /Not enough money/);
+  });
+  test('publishing rules needs a reason and a rollback restores old settings as a new version', () => {
+    const { p, at, as } = fresh();
+    as('LEAD');
+    const v1 = p.config.version, m1 = p.config.mediumAt;
+    assert.throws(() => p.dispatch({ type: 'publish_config', at: at(), config: { ...p.config, mediumAt: m1 + 3 }, summary: 'x', reason: '' }), /reason/);
+    p.dispatch({ type: 'publish_config', at: at(), config: { ...p.config, mediumAt: m1 + 3 }, summary: 'x', reason: 'Testing the reason rule' });
+    assert.equal(p.config.mediumAt, m1 + 3);
+    p.dispatch({ type: 'rollback_config', at: at(), toVersion: v1, reason: 'Undo the test change' });
+    assert.equal(p.config.mediumAt, m1);
+    assert.equal(p.config.version, v1 + 2);
+    assert.ok(p.verifyAudit().ok);
+  });
+  test('approving a case clears the approver notification', () => {
+    const { p } = fresh();
+    for (const n of p.notifications) if (n.kind === 'approval' && n.caseId && p.cases.get(n.caseId)?.status !== 'awaiting_approval') assert.ok(n.read, `${n.caseId} approval notice still unread`);
+  });
 });

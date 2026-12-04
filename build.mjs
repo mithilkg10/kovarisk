@@ -54,6 +54,9 @@ fs.renameSync(path.join(out, 'assets/app.css'), path.join(out, `assets/app.${has
 const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8').replace('/assets/app.css', `${HASH ? '' : '/'}assets/app.${hash}.css`).replace('/assets/app.js', `${HASH ? '' : '/'}assets/app.${hash}.js`).replace('href="/icon.svg"', HASH ? 'href="icon.svg"' : 'href="/icon.svg"');
 fs.writeFileSync(path.join(out, 'index.html'), html);
 for (const f of fs.readdirSync(path.join(root, 'public'))) fs.copyFileSync(path.join(root, 'public', f), path.join(out, f));
+// PDF.js is served as two static files and only loaded when someone opens a PDF.
+fs.mkdirSync(path.join(out, 'assets/vendor'), { recursive: true });
+for (const f of ['pdf.min.mjs', 'pdf.worker.min.mjs']) fs.copyFileSync(path.join(root, 'node_modules/pdfjs-dist/build', f), path.join(out, 'assets/vendor', f.replace('.mjs', '.js')));
 const inline = html.match(/<script>([\s\S]*?)<\/script>/)[1];
 const cspHash = 'sha256-' + crypto.createHash('sha256').update(inline).digest('base64');
 fs.writeFileSync(path.join(out, 'vercel.json'), fs.readFileSync(path.join(root, 'vercel.json'), 'utf8').replace('sha256-REPLACE', cspHash));

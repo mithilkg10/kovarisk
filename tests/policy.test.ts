@@ -113,3 +113,24 @@ test('AML incident SAR: drafted from the incident, only the Lead approves, audit
   assert.ok(p.audit.some((a) => a.action === 'SAR_APPROVED' && a.entity === chk.id));
   assert.equal(p.verifyAudit().ok, true);
 });
+
+const pad = 'This policy applies to all staff of Example Payments Ltd and is owned by the compliance team. ';
+const statusOf = (text: string, id: string) => checkPolicy(pad + text).results.find((r) => r.id === id)!.status;
+
+test('reviewer cases: vague sentences are not enough', () => {
+  assert.notEqual(statusOf('Records are kept for 5 years.', 'PC15'), 'met');
+  assert.notEqual(statusOf('This policy is reviewed annually by the board.', 'PC13'), 'met');
+  assert.equal(statusOf('We do not carry out enhanced due diligence on high risk customers.', 'PC05'), 'missing');
+});
+
+test('different policies get different scores', () => {
+  const generic = 'We take financial crime seriously. Staff should be careful and report anything strange to their manager. We follow the law at all times and expect our partners to do the same.';
+  const scores = [DEMO_POLICY, generic].map((t) => checkPolicy(t).score.score);
+  assert.ok(scores[1] < 20, `generic policy scored ${scores[1]}`);
+  assert.notEqual(scores[0], scores[1]);
+});
+
+test('every Met result carries a quote that appears in the document', () => {
+  const o = checkPolicy(DEMO_POLICY);
+  for (const r of o.results) if (r.status !== 'missing') assert.ok(r.quote && DEMO_POLICY.replace(/\s+/g, ' ').includes(r.quote.replace(/\s+/g, ' ').slice(0, 40)), r.id);
+});

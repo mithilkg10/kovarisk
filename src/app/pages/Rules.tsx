@@ -5,7 +5,7 @@ import { RULES, type RuleCategory } from '../../engine/rules';
 import type { EngineConfig } from '../../engine/scoring';
 import { act, usePlatform } from '../store';
 import { TradeoffChart } from '../ui/charts';
-import { Card, cx, fmtDateTime, gbp, PageHeader, pct, SectionTitle, Switch } from '../ui/kit';
+import { Card, cx, fmtDateTime, gbp, Modal, PageHeader, pct, SectionTitle, Switch } from '../ui/kit';
 
 const CATS: RuleCategory[] = ['Payment', 'Payee', 'Session', 'Behaviour', 'Contact', 'Network', 'Trust'];
 
@@ -14,6 +14,8 @@ export function RulesPage() {
   const [draft, setDraft] = useState<EngineConfig>(() => structuredClone(p.config));
   const [cat, setCat] = useState<RuleCategory | 'all'>('all');
   const records = p.labelled();
+  const [ask, setAsk] = useState<null | { kind: 'publish' } | { kind: 'rollback'; version: number }>(null);
+  const [reason, setReason] = useState('');
   const key = JSON.stringify([draft.weights, draft.enabled, draft.mediumAt, draft.highAt, p.version]);
 
   const { cur, nxt, curve, stats, perDayCur, perDayNxt } = useMemo(() => {
@@ -58,7 +60,7 @@ export function RulesPage() {
     <div>
       <PageHeader eyebrow="Govern" title="Rules studio" sub={`Tune weights and thresholds, see the effect on ${records.length.toLocaleString('en-GB')} labelled payments from the last 30 days before anything goes live. Publishing scores every open alert again and is logged.`}
         right={<><button className="btn" disabled={!dirty} onClick={() => setDraft(structuredClone(p.config))}><LuRotateCcw /> Reset draft</button>
-          <button className="btn btn-primary" disabled={!dirty} onClick={() => { if (act({ type: 'publish_config', config: draft, summary: summary || 'No changes' }, `Rule set v${p.config.version + 1} published`) === null) setDraft(structuredClone(p.config)); }}>{isLead ? <LuUpload /> : <LuLock />} Publish v{p.config.version + 1}</button></>} />
+          <button className="btn btn-primary" disabled={!dirty} onClick={() => { setReason(''); setAsk({ kind: 'publish' }); }}>{isLead ? <LuUpload /> : <LuLock />} Publish v{p.config.version + 1}</button></>} />
       {!isLead && <div className="card mb-4 flex items-center gap-3 p-3 text-[13px]"><LuLock className="c-med" /><span className="t2">You can explore a draft freely. Publishing needs the Financial Crime Lead role (switch in the top right). The check runs in the platform, not just this button.</span></div>}
 
       <div className="grid gap-4 xl:grid-cols-[1fr_380px]">
@@ -130,11 +132,27 @@ export function RulesPage() {
             <div key={h.config.version} className="flex flex-wrap items-center gap-3 border-b pb-2 text-[13px] hairline">
               <span className="mono chip chip-accent">v{h.config.version}</span>
               <span className="flex-1">{h.summary}</span>
-              <span className="t3 text-[12px]">{h.config.publishedBy} · {fmtDateTime(h.config.publishedAt)}</span>
+              <span className="t3 text-[12px]">{h.config.publishedBy} · {fmtDateTime(h.config.publishedAt)}{h.reason ? ` · ${h.reason}` : ''}</span>
+              {h.config.version !== p.config.version && isLead && <button className="btn btn-sm" onClick={() => { setReason(''); setAsk({ kind: 'rollback', version: h.config.version }); }}><LuRotateCcw /> Roll back to v{h.config.version}</button>}
+              {h.config.version === p.config.version && <span className="chip chip-low">Live</span>}
             </div>
           ))}
         </div>
       </Card>
+      <Modal open={!!ask} onClose={() => setAsk(null)} title={ask?.kind === 'rollback' ? `Roll back to v${ask.version}` : `Publish rule set v${p.config.version + 1}`} width={480}>
+        <p className="t2 mb-3 text-[13px] leading-5">{ask?.kind === 'rollback' ? `This publishes v${p.config.version + 1} with the settings of v${ask.version}. History is kept; nothing is deleted.` : `${summary || 'No changes'}. Every open alert is scored again with the new rules.`}</p>
+        <label className="label mb-1 block" htmlFor="rule-reason">Reason for the change (written to the audit log)</label>
+        <textarea id="rule-reason" className="textarea h-[80px] w-full text-[13px]" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="For example: too many genuine house purchases interrupted last week" />
+        <div className="mt-4 flex justify-end gap-2">
+          <button className="btn" onClick={() => setAsk(null)}>Cancel</button>
+          <button className="btn btn-primary" disabled={reason.trim().length < 10} onClick={() => {
+            const err = ask?.kind === 'rollback'
+              ? act({ type: 'rollback_config', toVersion: ask.version, reason }, `Rolled back to the settings of v${ask.version}`)
+              : act({ type: 'publish_config', config: draft, summary: summary || 'No changes', reason }, `Rule set v${p.config.version + 1} published`);
+            if (err === null) { setAsk(null); setDraft(structuredClone(p.config)); }
+          }}>{ask?.kind === 'rollback' ? 'Roll back' : 'Publish'}</button>
+        </div>
+      </Modal>
     </div>
   );
 }
