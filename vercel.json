@@ -6,7 +6,7 @@
   "cleanUrls": true,
   "rewrites": [
     {
-      "source": "/((?!assets/|icon.svg|og.png|robots.txt).*)",
+      "source": "/((?!assets/|icon.svg|og.png|robots.txt|kovarisk_single.txt).*)",
       "destination": "/"
     }
   ],
