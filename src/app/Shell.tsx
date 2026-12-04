@@ -337,10 +337,10 @@ export function Shell({ children }: { children: ReactNode }) {
           <button className="btn btn-ghost h-9 w-9 px-0 lg:hidden" aria-label="Open menu" onClick={() => setDrawer(true)}><LuMenu /></button>
           <div className="lg:hidden"><Wordmark small /></div>
           <div className="hidden flex-1 sm:block"><SearchBox /></div>
-          <div className="ml-auto flex items-center gap-2">
+          <div className="ml-auto flex min-w-0 items-center gap-1 sm:gap-2">
             <SessionClock />
             <LivePill />
-            <Shortcuts />
+            <span className="hidden sm:contents"><Shortcuts /></span>
             <ThemeToggle />
             <Bell />
             <RoleMenu />

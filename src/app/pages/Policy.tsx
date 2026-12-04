@@ -27,8 +27,8 @@ export function PolicyPage() {
       <PageHeader eyebrow="Govern" title="AML compliance check"
         sub="Regulated business customers, such as gold dealers and crypto firms, must have their own anti money laundering controls. Upload a customer's AML policy and KovaRisk checks it against the Money Laundering Regulations 2017, sentence by sentence, and compares the activity it declared with what the account shows."
         right={sel && <button className="btn btn-primary no-print" onClick={() => window.print()}><LuPrinter /> Evidence pack (print or PDF)</button>} />
-      <div className="grid gap-4 xl:grid-cols-[380px_1fr]">
-        <div className="no-print space-y-4">
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[380px_minmax(0,1fr)]">
+        <div className="no-print min-w-0 space-y-4">
           <NewCheck onDone={(id) => setSelId(id)} />
           <Card>
             <SectionTitle title="Checks this session" sub="Every check and sign off is written to the audit chain" />
@@ -89,9 +89,9 @@ function NewCheck({ onDone }: { onDone: (id: string) => void }) {
       <div className="mb-1 flex items-center justify-between"><label className="label" htmlFor="pc-text">AML policy</label><span className="t3 text-[11.5px]">{docName || 'no file'}</span></div>
       <textarea id="pc-text" className="textarea mono h-[180px] w-full text-[11.5px] leading-[17px]" placeholder="Paste the customer's AML policy here, or upload a PDF, Word or text file" value={text} onChange={(e) => { setText(e.target.value); if (!docName) setDocName('pasted_text.txt'); }} />
       <input ref={fileRef} type="file" accept=".pdf,.docx,.txt,.md,application/pdf,text/plain,application/vnd.openxmlformats-officedocument.wordprocessingml.document" className="hidden" onChange={(e) => void onFile(e.target.files?.[0])} />
-      <div className="mt-3 flex gap-2">
-        <button className="btn flex-1" disabled={reading} onClick={() => fileRef.current?.click()}><LuUpload /> {reading ? 'Reading…' : 'Upload PDF, Word or text'}</button>
-        <button className="btn btn-primary flex-1" onClick={run} disabled={!text.trim()}><LuPlay /> Run check</button>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <button className="btn min-w-[150px] flex-1" disabled={reading} onClick={() => fileRef.current?.click()}><LuUpload /> {reading ? 'Reading…' : 'Upload PDF, Word or text'}</button>
+        <button className="btn btn-primary min-w-[120px] flex-1" onClick={run} disabled={!text.trim()}><LuPlay /> Run check</button>
       </div>
       <p className="t3 mt-3 text-[11.5px] leading-[17px]">Checks {OBLIGATIONS.length} obligations across six areas. Evidence engine in the browser: each rule needs specific elements in the firm's own words, negated statements do not count, and the same document always gives the same result. Readiness support, not legal advice.</p>
     </Card>

@@ -40,8 +40,8 @@ export function DeskPage() {
     <div>
       <div className="relative mb-6 overflow-hidden rounded-3xl border p-7 hairline" style={{ background: 'linear-gradient(120deg, color-mix(in srgb, var(--accent) 16%, transparent), transparent 55%)' }}>
         <div className="relative flex flex-wrap items-center gap-5">
-          <Avatar initials={u.initials} size={56} />
-          <div className="min-w-0 flex-1">
+          <span className="hidden sm:block"><Avatar initials={u.initials} size={56} /></span>
+          <div className="min-w-[220px] flex-1">
             <div className="role-text text-[12px] font-semibold uppercase tracking-[.14em]">{ROLE_LABEL[u.role]} desk</div>
             <h1 className="mt-1 text-[28px] font-semibold leading-tight tracking-tight">{greeting(now)}, {u.name.split(' ')[0]}</h1>
             <p className="t2 mt-1 text-[14.5px]">{headline}</p>
