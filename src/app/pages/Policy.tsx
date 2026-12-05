@@ -90,7 +90,7 @@ function NewCheck({ onDone }: { onDone: (id: string) => void }) {
       <textarea id="pc-text" className="textarea mono h-[180px] w-full text-[11.5px] leading-[17px]" placeholder="Paste the customer's AML policy here, or upload a PDF, Word or text file" value={text} onChange={(e) => { setText(e.target.value); if (!docName) setDocName('pasted_text.txt'); }} />
       <input ref={fileRef} type="file" accept=".pdf,.docx,.txt,.md,application/pdf,text/plain,application/vnd.openxmlformats-officedocument.wordprocessingml.document" className="hidden" onChange={(e) => void onFile(e.target.files?.[0])} />
       <div className="mt-3 flex flex-wrap gap-2">
-        <button className="btn min-w-[150px] flex-1" disabled={reading} onClick={() => fileRef.current?.click()}><LuUpload /> {reading ? 'Reading…' : 'Upload PDF, Word or text'}</button>
+        <button className="btn min-w-[150px] flex-1" disabled={reading} onClick={() => fileRef.current?.click()}><LuUpload /> {reading ? 'Reading…' : <><span className="sm:hidden">Upload file</span><span className="hidden sm:inline">Upload PDF, Word or text</span></>}</button>
         <button className="btn btn-primary min-w-[120px] flex-1" onClick={run} disabled={!text.trim()}><LuPlay /> Run check</button>
       </div>
       <p className="t3 mt-3 text-[11.5px] leading-[17px]">Checks {OBLIGATIONS.length} obligations across six areas. Evidence engine in the browser: each rule needs specific elements in the firm's own words, negated statements do not count, and the same document always gives the same result. Readiness support, not legal advice.</p>
@@ -274,7 +274,7 @@ function ObligationRow({ chk, r }: { chk: PolicyCheck; r: ObligationResult }) {
     <div className="px-5 py-4">
       <div className="flex flex-wrap items-start gap-3">
         <span className="mono t3 w-[38px] flex-none pt-0.5 text-[12px]">{o.id}</span>
-        <div className="min-w-0 flex-1">
+        <div className="min-w-[200px] flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-[13.5px] font-medium">{o.title}</span>
             <span className="chip h-[19px] text-[10.5px]">{o.severity}</span>
@@ -287,7 +287,7 @@ function ObligationRow({ chk, r }: { chk: PolicyCheck; r: ObligationResult }) {
           {final !== 'met' && <div className="mt-1 text-[12.5px] leading-5"><span className="c-accent font-medium">Suggested fix: </span>{o.fix}</div>}
           {rev && <div className="t3 mt-2 text-[11.5px]">{rev.decision === 'approved' ? 'Confirmed' : 'Overridden'} by {userById(rev.by)?.name}, {fmtDateTime(rev.at)}{rev.note ? `: "${rev.note}"` : ''}</div>}
         </div>
-        <div className="flex flex-none flex-col items-end gap-2">
+        <div className="flex w-full flex-none flex-row flex-wrap items-center justify-between gap-2 pl-[50px] sm:w-auto sm:flex-col sm:items-end sm:pl-0">
           <span className={cx('chip', statusChip(final))}>{STATUS_LABEL[final]}{rev?.decision === 'overridden' ? ' (override)' : ''}</span>
           {!rev && (
             <div className="no-print flex gap-1.5">
