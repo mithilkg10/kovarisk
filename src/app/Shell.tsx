@@ -167,6 +167,7 @@ function Bell() {
   }, [unread]);
   // Close on Escape, on a click outside, and when the page changes.
   const box = useRef<HTMLDivElement>(null);
+  const [top, setTop] = useState(64);
   const path = usePath();
   useEffect(() => setOpen(false), [path]);
   useEffect(() => {
@@ -179,17 +180,17 @@ function Bell() {
   }, [open]);
   return (
     <div className="relative" ref={box}>
-      <button className="btn btn-ghost relative h-9 w-9 px-0" aria-label={`Notifications, ${unread} unread`} aria-expanded={open} onClick={() => setOpen(!open)}>
+      <button className="btn btn-ghost relative h-9 w-9 px-0" aria-label={`Notifications, ${unread} unread`} aria-expanded={open} onClick={(e) => { setTop(Math.round(e.currentTarget.getBoundingClientRect().bottom + 8)); setOpen(!open); }}>
         <LuBell className={cx(unread > 0 && 'bell-ring')} />
         {unread > 0 && <span className="absolute -right-0.5 -top-0.5 grid h-[17px] min-w-[17px] place-items-center rounded-full px-1 text-[10px] font-bold text-white" style={{ background: 'var(--high)' }}>{unread > 99 ? '99+' : unread}</span>}
       </button>
       {open && (
-        <div className="panel-solid absolute right-0 top-11 z-50 w-[380px] max-w-[calc(100vw-24px)] rounded-xl p-2" style={{ boxShadow: 'var(--shadow)' }} onMouseLeave={() => setOpen(false)}>
+        <div className="panel-solid fixed left-3 right-3 z-50 rounded-xl p-2 sm:absolute sm:left-auto sm:right-0 sm:top-11 sm:w-[380px]" style={{ boxShadow: 'var(--shadow)', top: window.innerWidth < 640 ? top : undefined }} onMouseLeave={() => setOpen(false)}>
           <div className="flex items-center justify-between px-2.5 pb-2 pt-1">
             <span className="text-[13.5px] font-semibold">Notifications for {p.user.name.split(' ')[0]}</span>
             {unread > 0 && <button className="c-accent text-[12px] hover:underline" onClick={() => act({ type: 'notif_read', ids: [] })}>Mark all read</button>}
           </div>
-          <div className="max-h-[420px] overflow-y-auto">
+          <div className="max-h-[min(420px,calc(100vh-200px))] overflow-y-auto">
             {list.length === 0 && <p className="t3 px-3 py-6 text-center text-[13px]">Nothing yet. Escalations, approvals and new high risk cases show up here.</p>}
             {list.map((n) => <NotifRow key={n.id} n={n} onOpen={() => setOpen(false)} />)}
           </div>
